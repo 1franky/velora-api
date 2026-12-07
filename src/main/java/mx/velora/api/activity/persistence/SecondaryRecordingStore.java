@@ -23,8 +23,8 @@ public class SecondaryRecordingStore {
 
     private static final String COLUMNS = """
             id, source, client_recording_id, activity_id, attached_by, completeness, format, storage_key, sha256,
-            file_size_bytes, started_at, ended_at, elapsed_time_seconds, distance_meters, point_count,
-            average_heart_rate_bpm, max_heart_rate_bpm, received_at
+            file_size_bytes, started_at, ended_at, elapsed_time_seconds, distance_meters, elevation_gain_meters,
+            elevation_loss_meters, point_count, average_heart_rate_bpm, max_heart_rate_bpm, received_at
             """;
 
     /** Datos ya resueltos de una grabación nueva. */
@@ -40,6 +40,8 @@ public class SecondaryRecordingStore {
             Instant endedAt,
             double elapsedTimeSeconds,
             @Nullable Double distanceMeters,
+            @Nullable Double elevationGainMeters,
+            @Nullable Double elevationLossMeters,
             int pointCount,
             @Nullable Integer averageHeartRateBpm,
             @Nullable Integer maxHeartRateBpm,
@@ -56,11 +58,12 @@ public class SecondaryRecordingStore {
                         INSERT INTO secondary_recordings (
                             id, user_id, source, client_recording_id, completeness, format, storage_key, sha256,
                             file_size_bytes, parser_name, parser_version, started_at, ended_at, elapsed_time_seconds,
-                            distance_meters, point_count, average_heart_rate_bpm, max_heart_rate_bpm, received_at,
-                            updated_at)
+                            distance_meters, elevation_gain_meters, elevation_loss_meters, point_count,
+                            average_heart_rate_bpm, max_heart_rate_bpm, received_at, updated_at)
                         VALUES (
                             :id, :user, :source, :client, :completeness, :format, :key, :sha, :size, :parser,
-                            :parserVersion, :started, :ended, :elapsed, :distance, :points, :avgHr, :maxHr, :now, :now)
+                            :parserVersion, :started, :ended, :elapsed, :distance, :gain, :loss, :points, :avgHr,
+                            :maxHr, :now, :now)
                         """)
                 .param("id", row.id())
                 .param("user", row.userId())
@@ -80,6 +83,8 @@ public class SecondaryRecordingStore {
                         "distance",
                         row.distanceMeters() == null ? null : BigDecimal.valueOf(row.distanceMeters()),
                         Types.NUMERIC)
+                .param("gain", decimal(row.elevationGainMeters()), Types.NUMERIC)
+                .param("loss", decimal(row.elevationLossMeters()), Types.NUMERIC)
                 .param("points", row.pointCount())
                 .param("avgHr", row.averageHeartRateBpm(), Types.INTEGER)
                 .param("maxHr", row.maxHeartRateBpm(), Types.INTEGER)
@@ -269,9 +274,15 @@ public class SecondaryRecordingStore {
         return BigDecimal.valueOf(instant.getEpochSecond()).add(BigDecimal.valueOf(instant.getNano(), 9));
     }
 
+    private static @Nullable BigDecimal decimal(@Nullable Double value) {
+        return value == null ? null : BigDecimal.valueOf(value);
+    }
+
     private static SecondaryRecording map(ResultSet rs, int row) throws SQLException {
         var activityId = rs.getObject("activity_id", UUID.class);
         var distance = rs.getBigDecimal("distance_meters");
+        var gain = rs.getBigDecimal("elevation_gain_meters");
+        var loss = rs.getBigDecimal("elevation_loss_meters");
         return new SecondaryRecording(
                 rs.getObject("id", UUID.class),
                 rs.getString("source"),
@@ -284,6 +295,8 @@ public class SecondaryRecordingStore {
                 rs.getTimestamp("ended_at").toInstant(),
                 rs.getBigDecimal("elapsed_time_seconds").doubleValue(),
                 distance == null ? null : distance.doubleValue(),
+                gain == null ? null : gain.doubleValue(),
+                loss == null ? null : loss.doubleValue(),
                 rs.getInt("point_count"),
                 (Integer) rs.getObject("average_heart_rate_bpm", Integer.class),
                 (Integer) rs.getObject("max_heart_rate_bpm", Integer.class),
