@@ -76,6 +76,8 @@ public class SecondaryRecordings {
                 endedAt,
                 elapsed,
                 effective.get(Metric.DISTANCE),
+                effective.get(Metric.ELEVATION_GAIN),
+                effective.get(Metric.ELEVATION_LOSS),
                 processed.samples().count(),
                 integer(effective.get(Metric.AVERAGE_HEART_RATE)),
                 integer(effective.get(Metric.MAX_HEART_RATE)),

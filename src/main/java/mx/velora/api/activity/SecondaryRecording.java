@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param attachedBy {@code AUTO} o {@code USER}; {@code null} si está sin asignar
  * @param completeness {@code COMPLETE} o {@code PARTIAL}, según informó el dispositivo
+ * @param elevationGainMeters desnivel positivo derivado de la altitud del archivo; {@code null} si no trae altitud
  */
 public record SecondaryRecording(
         UUID id,
@@ -23,6 +24,8 @@ public record SecondaryRecording(
         Instant endedAt,
         double elapsedTimeSeconds,
         @Nullable Double distanceMeters,
+        @Nullable Double elevationGainMeters,
+        @Nullable Double elevationLossMeters,
         int pointCount,
         @Nullable Integer averageHeartRateBpm,
         @Nullable Integer maxHeartRateBpm,
