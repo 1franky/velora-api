@@ -4,11 +4,15 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import mx.velora.api.activity.SecondaryRecording;
 import mx.velora.api.activity.SecondaryRecordings;
+import mx.velora.api.activity.StreamType;
 import mx.velora.api.identity.AuthenticatedUser;
 import mx.velora.api.importing.job.ImportJobRepository;
 import mx.velora.api.importing.job.ImportProperties;
@@ -60,6 +64,8 @@ class SecondaryRecordingController {
             Instant endedAt,
             double elapsedTimeSeconds,
             @Nullable Double distanceMeters,
+            @Nullable Double elevationGainMeters,
+            @Nullable Double elevationLossMeters,
             int pointCount,
             @Nullable Integer averageHeartRateBpm,
             @Nullable Integer maxHeartRateBpm,
@@ -78,6 +84,8 @@ class SecondaryRecordingController {
                     r.endedAt(),
                     r.elapsedTimeSeconds(),
                     r.distanceMeters(),
+                    r.elevationGainMeters(),
+                    r.elevationLossMeters(),
                     r.pointCount(),
                     r.averageHeartRateBpm(),
                     r.maxHeartRateBpm(),
@@ -88,6 +96,8 @@ class SecondaryRecordingController {
     record RecordingPage(List<Recording> items, long total) {}
 
     record Assignment(@Nullable UUID activityId) {}
+
+    record Streams(int sampleCount, Map<StreamType, @Nullable Double[]> streams) {}
 
     private final OriginalFileStore store;
     private final ImportJobRepository jobs;
@@ -204,6 +214,39 @@ class SecondaryRecordingController {
     @GetMapping("/api/v1/secondary-recordings/{id}")
     Recording get(@AuthenticationPrincipal AuthenticatedUser user, @PathVariable UUID id) {
         return recordings.find(user.userId(), id).map(Recording::of).orElseThrow(RecordingNotFoundException::new);
+    }
+
+    /**
+     * Series por muestra de la grabación, con el mismo formato que las de una actividad; sin LATITUDE ni LONGITUDE.
+     */
+    @GetMapping("/api/v1/secondary-recordings/{id}/streams")
+    Streams streams(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable UUID id,
+            @RequestParam(required = false) @Nullable String types) {
+        var streams =
+                recordings.streams(user.userId(), id, parseTypes(types)).orElseThrow(RecordingNotFoundException::new);
+        return new Streams(streams.sampleCount(), streams.values());
+    }
+
+    private static @Nullable Set<StreamType> parseTypes(@Nullable String types) {
+        if (types == null || types.isBlank()) {
+            return null;
+        }
+        var set = EnumSet.noneOf(StreamType.class);
+        for (var name : types.split(",")) {
+            StreamType type;
+            try {
+                type = StreamType.valueOf(name.strip().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw new InvalidRecordingRequestException();
+            }
+            if (!SecondaryRecordings.SERVED_STREAMS.contains(type)) {
+                throw new InvalidRecordingRequestException();
+            }
+            set.add(type);
+        }
+        return set;
     }
 
     @GetMapping("/api/v1/activities/{activityId}/secondary-recordings")

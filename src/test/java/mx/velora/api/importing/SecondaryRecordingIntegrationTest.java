@@ -2,6 +2,8 @@ package mx.velora.api.importing;
 
 import static com.atlassian.oai.validator.mockmvc.OpenApiValidationMatchers.openApi;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.closeTo;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -17,6 +19,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.IntFunction;
 import mx.velora.api.IntegrationTest;
 import mx.velora.api.TestSessions;
 import mx.velora.api.contract.OpenApiContract;
@@ -62,16 +65,22 @@ class SecondaryRecordingIntegrationTest {
 
     /** GPX sintético: un punto cada 10 s durante {@code minutes}, con FC; {@code lon0} cambia el recorrido. */
     private static byte[] gpx(Instant start, int minutes, double lon0) {
+        return gpx(start, minutes, lon0, i -> "<ele>2240.0</ele>");
+    }
+
+    /** Igual, con la altitud de cada punto ({@code ele}: índice → elemento {@code <ele>} o vacío). */
+    private static byte[] gpx(Instant start, int minutes, double lon0, IntFunction<String> ele) {
         var points = new StringBuilder();
         for (int i = 0; i <= minutes * 6; i++) {
             var time = start.plusSeconds(i * 10L);
             points.append(String.format(
                     Locale.ROOT,
-                    "<trkpt lat=\"%.6f\" lon=\"%.6f\"><ele>2240.0</ele><time>%s</time>"
+                    "<trkpt lat=\"%.6f\" lon=\"%.6f\">%s<time>%s</time>"
                             + "<extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>%d</gpxtpx:hr>"
                             + "</gpxtpx:TrackPointExtension></extensions></trkpt>",
                     19.40 + i * 0.0004,
                     lon0,
+                    ele.apply(i),
                     time,
                     120 + (i % 20)));
         }
@@ -174,6 +183,59 @@ class SecondaryRecordingIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(recordingId));
         assertThat(activityCount()).isEqualTo(1);
+    }
+
+    @Test
+    void laGrabacionTraeElDesnivelDeSuAltitud() throws Exception {
+        // 60 min = 361 puntos: sube 1 m por punto hasta el 180 y luego baja igual (180 m arriba y 180 m abajo).
+        var recordingId = recording(
+                gpx(T0, 60, -99.10, i -> String.format(Locale.ROOT, "<ele>%.1f</ele>", 2240.0 + Math.min(i, 360 - i))),
+                UUID.randomUUID());
+
+        getRecording(recordingId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.elevationGainMeters").value(closeTo(180.0, 5.0)))
+                .andExpect(jsonPath("$.elevationLossMeters").value(closeTo(180.0, 5.0)));
+    }
+
+    @Test
+    void sinAltitudEnElArchivoElDesnivelEsNulo() throws Exception {
+        var recordingId = recording(gpx(T0, 30, -99.10, i -> ""), UUID.randomUUID());
+
+        getRecording(recordingId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.elevationGainMeters").value(nullValue()))
+                .andExpect(jsonPath("$.elevationLossMeters").value(nullValue()));
+    }
+
+    @Test
+    void lasSeriesDeLaGrabacionTraenAltitudYFcPeroNoLaPosicion() throws Exception {
+        var recordingId = recording(
+                gpx(T0, 10, -99.10, i -> String.format(Locale.ROOT, "<ele>%.1f</ele>", 2240.0 + i)), UUID.randomUUID());
+
+        mvc.perform(session.authorize(get("/api/v1/secondary-recordings/" + recordingId + "/streams")))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(CONTRACT))
+                .andExpect(jsonPath("$.sampleCount").value(61))
+                .andExpect(jsonPath("$.streams.TIME[1]").value(closeTo(10_000.0, 1.0)))
+                .andExpect(jsonPath("$.streams.ALTITUDE[0]").value(closeTo(2240.0, 0.5)))
+                .andExpect(jsonPath("$.streams.ALTITUDE[60]").value(closeTo(2300.0, 0.5)))
+                .andExpect(jsonPath("$.streams.HEART_RATE[1]").value(closeTo(121.0, 0.5)))
+                .andExpect(jsonPath("$.streams.LATITUDE").doesNotExist())
+                .andExpect(jsonPath("$.streams.LONGITUDE").doesNotExist());
+
+        mvc.perform(session.authorize(get("/api/v1/secondary-recordings/" + recordingId + "/streams")
+                        .param("types", "altitude")))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(CONTRACT))
+                .andExpect(jsonPath("$.streams.ALTITUDE").isArray())
+                .andExpect(jsonPath("$.streams.HEART_RATE").doesNotExist());
+
+        mvc.perform(session.authorize(get("/api/v1/secondary-recordings/" + recordingId + "/streams")
+                        .param("types", "LATITUDE")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(session.authorize(get("/api/v1/secondary-recordings/" + UUID.randomUUID() + "/streams")))
+                .andExpect(status().isNotFound());
     }
 
     @Test
