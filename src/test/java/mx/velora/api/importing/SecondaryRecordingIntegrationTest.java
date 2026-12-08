@@ -209,6 +209,36 @@ class SecondaryRecordingIntegrationTest {
     }
 
     @Test
+    void lasSeriesDeLaGrabacionTraenAltitudYFcPeroNoLaPosicion() throws Exception {
+        var recordingId = recording(
+                gpx(T0, 10, -99.10, i -> String.format(Locale.ROOT, "<ele>%.1f</ele>", 2240.0 + i)), UUID.randomUUID());
+
+        mvc.perform(session.authorize(get("/api/v1/secondary-recordings/" + recordingId + "/streams")))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(CONTRACT))
+                .andExpect(jsonPath("$.sampleCount").value(61))
+                .andExpect(jsonPath("$.streams.TIME[1]").value(closeTo(10_000.0, 1.0)))
+                .andExpect(jsonPath("$.streams.ALTITUDE[0]").value(closeTo(2240.0, 0.5)))
+                .andExpect(jsonPath("$.streams.ALTITUDE[60]").value(closeTo(2300.0, 0.5)))
+                .andExpect(jsonPath("$.streams.HEART_RATE[1]").value(closeTo(121.0, 0.5)))
+                .andExpect(jsonPath("$.streams.LATITUDE").doesNotExist())
+                .andExpect(jsonPath("$.streams.LONGITUDE").doesNotExist());
+
+        mvc.perform(session.authorize(get("/api/v1/secondary-recordings/" + recordingId + "/streams")
+                        .param("types", "altitude")))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(CONTRACT))
+                .andExpect(jsonPath("$.streams.ALTITUDE").isArray())
+                .andExpect(jsonPath("$.streams.HEART_RATE").doesNotExist());
+
+        mvc.perform(session.authorize(get("/api/v1/secondary-recordings/" + recordingId + "/streams")
+                        .param("types", "LATITUDE")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(session.authorize(get("/api/v1/secondary-recordings/" + UUID.randomUUID() + "/streams")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void laGrabacionQueLlegaDespuesSeAdjuntaAlProcesarse() throws Exception {
         var activityId = activity(gpx(T0, 90, -99.20));
         var recordingId = recording(gpx(T0.plus(5, ChronoUnit.MINUTES), 80, -99.10), UUID.randomUUID());

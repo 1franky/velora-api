@@ -3,8 +3,11 @@ package mx.velora.api.activity;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import mx.velora.api.activity.persistence.ActivityWriter;
 import mx.velora.api.activity.persistence.SecondaryRecordingStore;
@@ -94,6 +97,26 @@ public class SecondaryRecordings {
     public Optional<SecondaryRecording> find(UUID userId, UUID id) {
         return store.find(userId, id);
     }
+
+    /** Tipos que se sirven de una grabación: todos menos la posición, que se ve en el recorrido de la actividad. */
+    public static final Set<StreamType> SERVED_STREAMS =
+            EnumSet.complementOf(EnumSet.of(StreamType.LATITUDE, StreamType.LONGITUDE));
+
+    /**
+     * Series de una grabación del usuario, sin posición ({@link #SERVED_STREAMS}).
+     *
+     * @param types {@code null}: todas las servibles; si no, un subconjunto de {@link #SERVED_STREAMS}
+     */
+    public Optional<Streams> streams(UUID userId, UUID id, @Nullable Set<StreamType> types) {
+        if (store.find(userId, id).isEmpty()) {
+            return Optional.empty();
+        }
+        var streams = store.streams(id, types == null ? SERVED_STREAMS : types);
+        return Optional.of(new Streams(streams.sampleCount(), streams.values()));
+    }
+
+    /** Series por tipo, todas de longitud {@code sampleCount}; {@code null} donde no hay dato. */
+    public record Streams(int sampleCount, Map<StreamType, @Nullable Double[]> values) {}
 
     public Optional<SecondaryRecording> byClientId(UUID userId, String source, UUID clientRecordingId) {
         return store.byClientId(userId, source, clientRecordingId);
