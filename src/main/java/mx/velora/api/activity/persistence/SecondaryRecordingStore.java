@@ -7,12 +7,15 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import mx.velora.api.activity.NewActivity;
 import mx.velora.api.activity.SecondaryRecording;
+import mx.velora.api.activity.StreamType;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -110,6 +113,28 @@ public class SecondaryRecordingStore {
                     .param("payload", StreamCodec.encode(values, entry.getKey().scale()))
                     .update();
         }
+    }
+
+    /** Series de una grabación ({@code types} {@code null}: todas); el número de muestras es el de la grabación. */
+    public ActivityQueries.Streams streams(UUID recordingId, @Nullable Set<StreamType> types) {
+        var values = new EnumMap<StreamType, @Nullable Double[]>(StreamType.class);
+        var count = new int[] {0};
+        jdbc.sql("""
+                        SELECT stream_type, sample_count, encoding, payload
+                          FROM secondary_recording_streams
+                         WHERE recording_id = :recording
+                        """).param("recording", recordingId).query(rs -> {
+            var type = StreamType.valueOf(rs.getString("stream_type"));
+            count[0] = Math.max(count[0], rs.getInt("sample_count"));
+            if (types != null && !types.contains(type)) {
+                return;
+            }
+            if (!StreamCodec.ENCODING.equals(rs.getString("encoding"))) {
+                throw new IllegalStateException("Codificación de stream desconocida");
+            }
+            values.put(type, StreamCodec.decode(rs.getBytes("payload"), type.scale()));
+        });
+        return new ActivityQueries.Streams(count[0], values);
     }
 
     public void insertTrack(UUID recordingId, NewActivity.Samples samples) {

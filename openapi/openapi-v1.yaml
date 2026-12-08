@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Velora API
-  version: 1.25.0
+  version: 1.26.0
   description: >
     API personal de analítica de ciclismo. Contrato inicial; ampliar mediante PRs.
     La salud del servicio es operativa y se expone fuera de /api/v1 en /healthz.
@@ -780,6 +780,32 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
+  /secondary-recordings/{recordingId}/streams:
+    parameters:
+      - in: path
+        name: recordingId
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Series por muestra de una grabación secundaria
+      description: >
+        Mismo formato que /activities/{activityId}/streams; TIME en milisegundos desde el startedAt de la grabación.
+        No incluye LATITUDE ni LONGITUDE (la posición se ve en el recorrido de la actividad); pedirlas es un 400.
+      operationId: getSecondaryRecordingStreams
+      parameters:
+        - in: query
+          name: types
+          description: Tipos separados por coma; por defecto, todos los disponibles salvo la posición.
+          schema: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Streams
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActivityStreams' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /secondary-recordings/{recordingId}/activity:
     put:
       summary: Adjuntar a mano a una actividad, o desasignar con activityId null
