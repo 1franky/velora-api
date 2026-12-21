@@ -5,7 +5,7 @@
 # repositorio oficial PGDG que ya trae configurado. La extensión la crea la migración V1__enable_postgis.sql.
 FROM postgres:18
 
-ARG POSTGIS_VERSION=3.7.0+dfsg-1.pgdg13+1
+ARG POSTGIS_VERSION=3.7.0+dfsg-1.pgdg13+2
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \

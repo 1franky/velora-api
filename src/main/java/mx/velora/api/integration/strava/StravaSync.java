@@ -1,6 +1,7 @@
 package mx.velora.api.integration.strava;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -21,7 +22,8 @@ import org.springframework.stereotype.Service;
  * Trae las rodadas de Strava al pipeline de importación (ADR-030).
  *
  * <ul>
- *   <li><b>Incremental:</b> lo posterior a {@code synced_after} (al conectar, la fecha de conexión).
+ *   <li><b>Incremental:</b> lo posterior a {@code synced_after} (al conectar, la fecha de conexión), con un solape de
+ *       {@link #OVERLAP} hacia atrás para las rodadas que se suben tarde o en desorden.
  *   <li><b>Carga inicial:</b> hacia atrás desde la conexión hasta {@code velora.strava.backfill-since} o el inicio
  *       del historial, una página por vez.
  * </ul>
@@ -42,6 +44,12 @@ public class StravaSync {
 
     /** Páginas de actividades nuevas por ejecución; más que eso solo pasa tras semanas sin sincronizar. */
     static final int MAX_INCREMENTAL_PAGES = 4;
+
+    /**
+     * Cuánto se vuelve a mirar antes de {@code synced_after}. Strava filtra por hora de inicio, no de subida: si la
+     * última rodada del día se procesa primero, las anteriores quedan detrás del avance.
+     */
+    static final Duration OVERLAP = Duration.ofDays(7);
 
     private static final Logger log = LoggerFactory.getLogger(StravaSync.class);
 
@@ -143,9 +151,15 @@ public class StravaSync {
         }
 
         void incremental() {
+            var from = after.minus(OVERLAP);
+            var since = backfillSince();
+            if (since != null && from.isBefore(since)) {
+                // `after` de Strava es exclusivo: un segundo antes para incluir lo que empieza justo en el límite.
+                from = since.minusSeconds(1);
+            }
             var fresh = new ArrayList<StravaApi.Activity>();
             for (int page = 1; page <= MAX_INCREMENTAL_PAGES; page++) {
-                var batch = api.activities(token(), null, after, page, PAGE_SIZE);
+                var batch = api.activities(token(), null, from, page, PAGE_SIZE);
                 fresh.addAll(batch);
                 if (batch.size() < PAGE_SIZE) {
                     break;
@@ -165,9 +179,7 @@ public class StravaSync {
         }
 
         void backfill() {
-            var since = properties.backfillSince() == null
-                    ? null
-                    : properties.backfillSince().atStartOfDay(ZoneOffset.UTC).toInstant();
+            var since = backfillSince();
             while (!backfillDone && budget > 0) {
                 var batch = api.activities(token(), before, null, 1, PAGE_SIZE);
                 if (batch.isEmpty()) {
@@ -190,6 +202,12 @@ public class StravaSync {
                 }
             }
             save();
+        }
+
+        @Nullable Instant backfillSince() {
+            return properties.backfillSince() == null
+                    ? null
+                    : properties.backfillSince().atStartOfDay(ZoneOffset.UTC).toInstant();
         }
 
         void handle(StravaApi.Activity activity) {
