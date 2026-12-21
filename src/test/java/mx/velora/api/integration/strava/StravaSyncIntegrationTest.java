@@ -197,6 +197,32 @@ class StravaSyncIntegrationTest {
     }
 
     @Test
+    void ridesUploadedAfterALaterOneAreStillImported() {
+        // Carga inicial terminada y nada pendiente.
+        assertThat(sync.syncUser(session.userId()).backfillDone()).isTrue();
+
+        // Se suben tres rodadas del mismo día, pero la última en empezar llega primero.
+        strava.add(3, "Ride", now.plusSeconds(7200), false, false, 4200);
+        assertThat(sync.syncUser(session.userId()).submitted()).isEqualTo(1);
+        strava.add(1, "Ride", daysAgo(1), false, false, 4200);
+        strava.add(2, "Ride", now.plusSeconds(3600), false, false, 4200);
+
+        assertThat(sync.syncUser(session.userId()).submitted()).isEqualTo(2);
+        assertThat(sync.syncUser(session.userId()).submitted())
+                .as("lo ya visto no se repite")
+                .isZero();
+        assertThat(outcomes()).containsOnlyKeys(1L, 2L, 3L);
+        assertThat(strava.streamCalls).hasValue(3);
+        assertThat(jdbc.sql("SELECT synced_after FROM strava_connections WHERE user_id = :u")
+                        .param("u", session.userId())
+                        .query(Timestamp.class)
+                        .single()
+                        .toInstant())
+                .as("el avance no retrocede")
+                .isEqualTo(now.plusSeconds(7200));
+    }
+
+    @Test
     void anExhaustedQuotaKeepsTheProgressForTheNextRun() {
         for (int i = 1; i <= 4; i++) {
             strava.add(i, "Ride", daysAgo(i + 1), false, false, 4200);
