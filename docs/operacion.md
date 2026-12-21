@@ -149,6 +149,7 @@ docker exec velora-postgres psql -U velora -d velora -c "select scope, connected
 
 - Una rodada nueva dispara la sincronización: llega en menos de un minuto, sin esperar los 15.
 - Un cambio de nombre en Strava cambia el título en Velora.
+- Si corriges la distancia o el desnivel en Strava, Velora vuelve a descargar la rodada y la recalcula. Strava no avisa de esas correcciones: se detectan en la siguiente sincronización (cada 15 min, o al momento si también cambias el nombre). Solo para rodadas de los 7 días previos a la más reciente.
 - **Una rodada borrada en Strava se borra en Velora** y no se vuelve a importar.
 - Si revocas el acceso desde Strava, se olvida la conexión. Lo importado se conserva; bórralo desde la web si quieres.
 

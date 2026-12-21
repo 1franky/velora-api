@@ -29,7 +29,8 @@ import org.springframework.stereotype.Service;
  * </ul>
  *
  * Cada actividad revisada queda en {@code strava_sync_items}, así no se vuelve a pedir ni se reimporta lo que el
- * usuario borró en Velora. Si ya hay una rodada equivalente (subida como archivo), la de Strava se descarta: el
+ * usuario borró en Velora. Si Strava corrigió la distancia o el desnivel de una rodada reciente ya importada (dentro
+ * del solape), se vuelve a descargar y se recalcula. Si ya hay una rodada equivalente (subida como archivo), la de Strava se descarta: el
  * archivo del dispositivo trae más datos. Al agotarse la cuota de Strava o el límite por ejecución, el avance queda
  * guardado y la siguiente ejecución sigue desde ahí.
  */
@@ -51,11 +52,15 @@ public class StravaSync {
      */
     static final Duration OVERLAP = Duration.ofDays(7);
 
+    /** Diferencia mínima (m) para considerar que Strava corrigió un total; por debajo es redondeo. */
+    static final double CORRECTION_METERS = 1.0;
+
     private static final Logger log = LoggerFactory.getLogger(StravaSync.class);
 
     /** Resultado de una ejecución para un usuario. */
     public record Result(
             int submitted,
+            int refreshed,
             int skipped,
             boolean backfillDone,
             boolean rateLimited,
@@ -100,7 +105,7 @@ public class StravaSync {
     public Result syncUser(UUID userId) {
         var state = repository.syncState(userId).orElse(null);
         if (!properties.enabled() || state == null) {
-            return new Result(0, 0, false, false, null);
+            return new Result(0, 0, 0, false, false, null);
         }
         var run = new Run(userId, state);
         String error = null;
@@ -122,12 +127,13 @@ public class StravaSync {
             repository.finishRun(userId, clock.instant(), error);
         }
         log.info(
-                "Sincronización con Strava: {} enviadas a importar, {} omitidas, carga inicial {}{}",
+                "Sincronización con Strava: {} enviadas a importar, {} actualizadas, {} omitidas, carga inicial {}{}",
                 run.submitted,
+                run.refreshed,
                 run.skipped,
                 run.backfillDone ? "completa" : "en curso",
                 rateLimited ? "; cuota de Strava agotada, continúa en la siguiente ventana" : "");
-        return new Result(run.submitted, run.skipped, run.backfillDone, rateLimited, error);
+        return new Result(run.submitted, run.refreshed, run.skipped, run.backfillDone, rateLimited, error);
     }
 
     /** Estado de una ejecución; el avance se guarda después de cada actividad. */
@@ -141,6 +147,7 @@ public class StravaSync {
         boolean backfillDone;
         int budget = properties.sync().perRun();
         int submitted;
+        int refreshed;
         int skipped;
 
         Run(UUID userId, StravaConnectionRepository.SyncState state) {
@@ -212,6 +219,7 @@ public class StravaSync {
 
         void handle(StravaApi.Activity activity) {
             if (repository.alreadySeen(userId, activity.id())) {
+                refresh(activity);
                 return;
             }
             var summary = activity.summary();
@@ -244,6 +252,36 @@ public class StravaSync {
                     imports.submit(userId, new StravaActivityDocument(StravaActivityDocument.FORMAT, summary, streams));
             repository.recordItem(userId, activity.id(), "SUBMITTED", jobId, clock.instant());
             submitted++;
+        }
+
+        /** Trae de nuevo una rodada importada de Strava si allí cambiaron su distancia o su desnivel. */
+        void refresh(StravaApi.Activity activity) {
+            var summary = activity.summary();
+            var current = activities.totals(userId, "strava:" + activity.id()).orElse(null);
+            if (current == null
+                    || !(corrected(summary.distance(), current.distanceMeters())
+                            || corrected(summary.totalElevationGain(), current.elevationGainMeters()))
+                    || imports.refreshPending(userId, current.activityId())) {
+                return;
+            }
+            StravaActivityDocument.Streams streams;
+            try {
+                streams = api.streams(token(), activity.id());
+            } catch (StravaApi.NotFoundException e) {
+                return;
+            }
+            budget--;
+            if (streams.time() == null || streams.time().isEmpty()) {
+                return;
+            }
+            var document = new StravaActivityDocument(StravaActivityDocument.FORMAT, summary, streams);
+            if (imports.refresh(userId, current.activityId(), document).isPresent()) {
+                refreshed++;
+            }
+        }
+
+        private static boolean corrected(@Nullable Double inStrava, @Nullable Double inVelora) {
+            return inStrava != null && (inVelora == null || Math.abs(inStrava - inVelora) >= CORRECTION_METERS);
         }
 
         void skip(StravaApi.Activity activity, String outcome) {
