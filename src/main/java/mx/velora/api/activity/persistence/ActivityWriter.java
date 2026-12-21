@@ -244,6 +244,19 @@ public class ActivityWriter {
         }
     }
 
+    public void replaceOriginal(UUID userId, UUID activityId, String storageKey, byte[] sha256, long sizeBytes) {
+        jdbc.sql("""
+                        UPDATE activity_files SET storage_key = :key, sha256 = :sha, file_size_bytes = :size
+                        WHERE user_id = :user AND activity_id = :activity
+                        """)
+                .param("key", storageKey)
+                .param("sha", sha256)
+                .param("size", sizeBytes)
+                .param("user", userId)
+                .param("activity", activityId)
+                .update();
+    }
+
     public void insertFile(UUID activityId, NewActivity cmd, Instant now) {
         var file = cmd.file();
         jdbc.sql("""

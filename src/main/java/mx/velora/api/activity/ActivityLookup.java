@@ -64,6 +64,28 @@ public class ActivityLookup {
                 .list();
     }
 
+    /** Totales vigentes de una actividad, para saber si su fuente los corrigió. */
+    public record Totals(
+            UUID activityId,
+            @Nullable Double distanceMeters,
+            @Nullable Double elevationGainMeters) {}
+
+    /** Totales de la actividad del usuario con esa clave de origen. */
+    public Optional<Totals> totals(UUID userId, String sourceActivityKey) {
+        return jdbc.sql("""
+                        SELECT id, distance_meters, elevation_gain_meters FROM activities
+                        WHERE user_id = :user AND source_activity_key = :key
+                        ORDER BY created_at LIMIT 1
+                        """)
+                .param("user", userId)
+                .param("key", sourceActivityKey)
+                .query((rs, n) -> new Totals(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("distance_meters") == null ? null : rs.getDouble("distance_meters"),
+                        rs.getObject("elevation_gain_meters") == null ? null : rs.getDouble("elevation_gain_meters")))
+                .optional();
+    }
+
     /** Si la actividad referencia ese original: permite reconocer un registro hecho por un intento anterior. */
     public boolean usesOriginal(UUID activityId, String storageKey) {
         return jdbc.sql("SELECT EXISTS (SELECT 1 FROM activity_files WHERE activity_id = :id AND storage_key = :key)")

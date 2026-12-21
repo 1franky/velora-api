@@ -57,6 +57,35 @@ public class FakeStravaApi implements StravaApi {
         }
     }
 
+    /** Corrige los totales de una actividad, como "Corregir distancia" o "Corregir desnivel" en Strava. */
+    void correct(long id, double distance, double elevationGain) {
+        history.replaceAll(a -> {
+            if (a.id() != id) {
+                return a;
+            }
+            var s = a.summary();
+            return new Activity(
+                    new StravaActivityDocument.Summary(
+                            s.id(),
+                            s.name(),
+                            s.sportType(),
+                            s.startDate(),
+                            s.trainer(),
+                            s.elapsedTime(),
+                            s.movingTime(),
+                            distance,
+                            elevationGain,
+                            s.averageSpeed(),
+                            s.maxSpeed(),
+                            s.averageHeartrate(),
+                            s.maxHeartrate(),
+                            s.averageCadence(),
+                            s.averageWatts(),
+                            s.maxWatts()),
+                    a.manual());
+        });
+    }
+
     @Override
     public List<Activity> activities(
             String accessToken, @Nullable Instant before, @Nullable Instant after, int page, int perPage) {

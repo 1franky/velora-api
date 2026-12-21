@@ -153,6 +153,57 @@ class StravaWebhookIntegrationTest {
     }
 
     @Test
+    void totalsCorrectedInStravaReachTheActivityAndKeepWhatTheUserEdited() throws Exception {
+        importFromStrava(46);
+        var id = jdbc.sql("SELECT id FROM activities WHERE source_activity_key = 'strava:46'")
+                .query(java.util.UUID.class)
+                .single();
+        var oldKey = originalKey();
+        strava.correct(46, 5100, 88);
+        activityEvent(46, "update", "{\"title\":\"Corregida\"}");
+
+        webhooks.processPending();
+        assertThat(sync.syncUser(session.userId()).refreshed())
+                .as("con el recálculo en cola no se pide otro")
+                .isZero();
+        worker.drain();
+
+        var row = jdbc.sql(
+                        "SELECT id, title, distance_meters, elevation_gain_meters FROM activities WHERE user_id = :u")
+                .param("u", session.userId())
+                .query()
+                .singleRow();
+        assertThat(row.get("id")).isEqualTo(id);
+        assertThat(row.get("title")).isEqualTo("Corregida");
+        assertThat((java.math.BigDecimal) row.get("distance_meters")).isEqualByComparingTo("5100");
+        assertThat((java.math.BigDecimal) row.get("elevation_gain_meters")).isEqualByComparingTo("88");
+        assertThat(originalKey()).isNotEqualTo(oldKey);
+
+        // El original nuevo se puede leer: un reproceso manual da lo mismo.
+        mvc.perform(session.authorize(post("/api/v1/activities/" + id + "/reprocess")))
+                .andExpect(status().isAccepted());
+        worker.drain();
+        assertThat(jdbc.sql("SELECT count(*) FROM import_jobs WHERE activity_id = :a AND kind = 'REPROCESS'"
+                                + " AND status = 'COMPLETED'")
+                        .param("a", id)
+                        .query(Long.class)
+                        .single())
+                .isEqualTo(2);
+
+        var calls = strava.streamCalls.get();
+        var again = sync.syncUser(session.userId());
+        assertThat(again.refreshed()).isZero();
+        assertThat(strava.streamCalls).as("sin cambios no se descarga nada").hasValue(calls);
+    }
+
+    private String originalKey() {
+        return jdbc.sql("SELECT storage_key FROM activity_files WHERE user_id = :u")
+                .param("u", session.userId())
+                .query(String.class)
+                .single();
+    }
+
+    @Test
     void aDeletionInStravaDeletesTheActivityAndItIsNeverImportedAgain() throws Exception {
         importFromStrava(43);
         activityEvent(43, "delete", "{}");

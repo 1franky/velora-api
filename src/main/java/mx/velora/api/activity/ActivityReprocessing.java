@@ -49,6 +49,15 @@ public class ActivityReprocessing {
     }
 
     /**
+     * Cambia el original de una actividad cuya fuente lo corrigió (Strava, ADR-030). No recalcula nada: después hay
+     * que encolar el reproceso, en la misma transacción. Quien llama borra el archivo anterior tras confirmarla.
+     */
+    @Transactional
+    public void replaceOriginal(UUID userId, UUID activityId, String storageKey, byte[] sha256, long sizeBytes) {
+        writer.replaceOriginal(userId, activityId, storageKey, sha256, sizeBytes);
+    }
+
+    /**
      * @param recalculated datos recalculados; se ignoran título, bici, dispositivo, zona horaria y archivo (salvo la
      *     versión del parser)
      * @return {@code false} si la actividad ya no existe

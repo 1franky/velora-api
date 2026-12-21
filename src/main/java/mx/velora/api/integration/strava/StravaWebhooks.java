@@ -25,7 +25,7 @@ import org.springframework.stereotype.Service;
  *
  * <ul>
  *   <li>actividad creada → sincronización del usuario (la trae la incremental);
- *   <li>actividad renombrada → mismo título en Velora;
+ *   <li>actividad editada → mismo título en Velora y sincronización, por si también se corrigieron sus totales;
  *   <li>actividad borrada → se borra en Velora y no se vuelve a importar (compromiso: menos de 48 h);
  *   <li>atleta que revoca el acceso → se olvida la conexión, lo importado se conserva.
  * </ul>
@@ -199,6 +199,7 @@ public class StravaWebhooks {
                                 now);
                     }
                 }
+                toSync.add(user);
             }
             case "delete" -> {
                 var ids = activities.withSourceKey(user, key);
