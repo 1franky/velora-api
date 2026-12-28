@@ -1,6 +1,6 @@
 plugins {
     java
-    id("org.springframework.boot") version "4.2.0"
+    id("org.springframework.boot") version "4.2.1"
     id("io.spring.dependency-management") version "1.1.7"
     id("com.diffplug.spotless") version "8.12.0"
 }
@@ -33,9 +33,9 @@ dependencies {
     // Registro persistente de eventos: si la API se reinicia a mitad, los listeners pendientes se reintentan (ADR-018).
     implementation("org.springframework.modulith:spring-modulith-starter-jdbc")
     // Índices H3 (Apache-2.0) para las celdas de exploración (ADR-018). Incluye bibliotecas nativas (~2 MB).
-    implementation("com.uber:h3:4.5.1")
+    implementation("com.uber:h3:4.6.0")
     // Garmin FIT SDK: FIT Protocol License (propietaria). No redistribuir su código fuente; ver ADR-009.
-    implementation("com.garmin:fit:21.222.0")
+    implementation("com.garmin:fit:21.223.0")
     // Requerido por Argon2PasswordEncoder (ADR-010). Licencia MIT.
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     runtimeOnly("org.postgresql:postgresql")
