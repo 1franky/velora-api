@@ -6,7 +6,7 @@
 #
 # La versión menor va fija: el paquete de PostGIS se compila contra una versión concreta de PostgreSQL y con otra más
 # antigua (p. ej. una `postgres:18` guardada en el VPS) se instala pero no carga. Subir las dos juntas.
-FROM postgres:18.7
+FROM postgres:19.0
 
 ARG POSTGIS_VERSION=3.7.0+dfsg-1.pgdg13+2
 
